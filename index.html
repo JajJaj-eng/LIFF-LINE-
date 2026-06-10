@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LIFFセキリュティ送信ツール</title>
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+        body { font-family: sans-serif; padding: 20px; background-color: #f4f4f4; color: #333; }
+        .container { max-width: 500px; margin: 0 auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h2 { text-align: center; color: #06C755; margin-top: 0; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        input, textarea, button { width: 100%; padding: 12px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; }
+        .token-area { background-color: #fff3cd; padding: 15px; border-radius: 6px; border: 1px solid #ffeba8; margin-bottom: 20px; }
+        button { background-color: #06C755; color: white; border: none; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; padding: 12px; background: #e9fbe9; border-left: 5px solid #06C755; border-radius: 4px; font-weight: bold; }
+        .note { font-size: 12px; color: #666; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>LIFF 送信ツール (PC・対話トークン対応)</h2>
+
+    <div class="token-area">
+        <label for="authToken" style="color: #856404;">🔑 利用トークンを入力してください</label>
+        <input type="password" id="authToken" placeholder="トークンを入力" oninput="validateToken()">
+        <div id="authMessage" class="note" style="color: #dc3545; font-weight: bold; margin-top: 5px;">トークンが一致しないためロックされています</div>
+    </div>
+
+    <div class="form-group">
+        <label for="message">送信するメッセージ</label>
+        <textarea id="message" rows="4" placeholder="メッセージを入力" disabled>テストメッセージ！</textarea>
+    </div>
+
+    <div class="form-group">
+        <label for="batchSize">1回にまとめて送る件数 (最大5件)</label>
+        <input type="number" id="batchSize" value="5" min="1" max="5" disabled>
+    </div>
+
+    <button id="sendBtn" onclick="sendMessageToChat()" disabled>このトークに送信</button>
+
+    <div id="status">ステータス: LIFF初期化中...</div>
+</div>
+
+<script>
+    // 💡 設定項目
+    const LIFF_ID = '2010361083-79vEBwdx';
+    const CORRECT_TOKEN = '2010361083-79vEBwdx';
+
+    // LIFFの初期化 (PCブラウザ互換対応)
+    liff.init({ liffId: LIFF_ID })
+        .then(() => {
+            document.getElementById('status').innerText = "ステータス: トークン認証を行ってください";
+            
+            // PCブラウザ等で未ログインの場合はログインを促す
+            if (!liff.isLoggedIn()) {
+                liff.login();
+            }
+        })
+        .catch((err) => {
+            document.getElementById('status').innerText = "LIFF初期化失敗: " + err;
+        });
+
+    // 🔑 トークンのリアルタイム判定チェック
+    function validateToken() {
+        const inputToken = document.getElementById('authToken').value;
+        const authMessage = document.getElementById('authMessage');
+        const messageInput = document.getElementById('message');
+        const batchSizeInput = document.getElementById('batchSize');
+        const sendBtn = document.getElementById('sendBtn');
+
+        if (inputToken === CORRECT_TOKEN) {
+            authMessage.innerText = "⭕ トークンが一致しました。利用可能です。";
+            authMessage.style.color = "#28a745";
+            messageInput.disabled = false;
+            batchSizeInput.disabled = false;
+            sendBtn.disabled = false;
+        } else {
+            authMessage.innerText = "❌ トークンが一致しないためロックされています";
+            authMessage.style.color = "#dc3545";
+            messageInput.disabled = true;
+            batchSizeInput.disabled = true;
+            sendBtn.disabled = true;
+        }
+    }
+
+    // メッセージ送信処理
+    async function sendMessageToChat() {
+        const inputToken = document.getElementById('authToken').value;
+        if (inputToken !== CORRECT_TOKEN) {
+            alert('不正なアクセスです。');
+            return;
+        }
+
+        if (!liff.isLoggedIn()) {
+            liff.login();
+            return;
+        }
+
+        const messageText = document.getElementById('message').value;
+        let batchSize = parseInt(document.getElementById('batchSize').value);
+        const statusDiv = document.getElementById('status');
+
+        if (!messageText) {
+            alert('メッセージを入力してください');
+            return;
+        }
+
+        // LINEの仕様制限（一度に送れるメッセージは5件まで）
+        if (batchSize > 5) {
+            batchSize = 5;
+            document.getElementById('batchSize').value = 5;
+        }
+
+        // 送信メッセージ配列の生成
+        const messageArray = Array(batchSize).fill(null).map(() => ({
+            type: 'text',
+            text: messageText
+        }));
+
+        statusDiv.innerText = "メッセージを送信中...";
+
+        // 💡 PC環境（外部ブラウザ等）かどうかの判定
+        if (!liff.isInClient()) {
+            statusDiv.innerText = "エラー: PCブラウザ等からは現在のトークへの直接送信(sendMessages)は実行できません。LINEアプリ内のトーク内から起動してください。";
+            alert("この機能はLINEアプリ内のトーク画面から開いた場合のみ有効です。");
+            return;
+        }
+
+        try {
+            // 現在開いているトーク画面へ送信
+            await liff.sendMessages(messageArray);
+            statusDiv.innerText = `送信成功！このトークに ${batchSize} 件送信しました。`;
+        } catch (error) {
+            statusDiv.innerText = `エラーが発生しました: ${error.message}`;
+        }
+    }
+</script>
+
+</body>
+</html>
